@@ -104,6 +104,31 @@ NOVUS_PRODUCTS = {
 }
 
 
+# Джерело цін на продукцію птахівництва: "atb" або "novus".
+# (Novus з 20.12.2026 закрився захистом Cloudflare для серверних запитів — див. get_novus_price)
+POULTRY_SOURCE = "atb"
+
+# Сторінки товарів АТБ. Ключі навмисно інші, ніж у Novus, щоб історія цін
+# не змішувалась при зміні джерела (перший день стрілок не буде).
+ATB_PRODUCTS = {
+    "atb_fillet": {
+        "url": "https://www.atbmarket.com/product/file-kypcat-bpojlepiv-nasa-raba-minjon-oholodzene-lotok",
+        "label": "🍗 Куряче філе (АТБ/Наша Ряба)",
+        "unit": "грн/кг",
+    },
+    "atb_carcass": {
+        "url": "https://www.atbmarket.com/product/tuska-kurcat-brojleriv-nasa-raba-oholodzena",
+        "label": "🐔 Тушка курчат-бройлерів (АТБ/Наша Ряба)",
+        "unit": "грн/кг",
+    },
+    "atb_eggs": {
+        "url": "https://www.atbmarket.com/product/ajce-kurace-10-st-svoa-linia-visa-kategoria-fas",
+        "label": "🥚 Яйця курячі вищої категорії 10шт (АТБ)",
+        "unit": "грн/10шт",
+    },
+}
+
+
 def load_prev_rates():
     try:
         with open(RATES_FILE, 'r') as f:
@@ -198,42 +223,115 @@ async def get_fuel_prices(session):
 
 
 async def get_novus_price(session, product_key):
-    """Парсить ціну конкретного товару зі сторінки Novus"""
+    """Парсить ціну конкретного товару зі сторінки Novus.
+    Порядок спроб: мета-тег og:price:amount (найстабільніший) -> заголовки h4-h6 -> regex.
+    Кожна невдача тепер пише причину в лог (раніше функція мовчки повертала None)."""
     product = NOVUS_PRODUCTS[product_key]
+    label = product["label"]
     try:
         headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "uk-UA,uk;q=0.9,en;q=0.8",
         }
         async with session.get(product["url"], headers=headers, timeout=15) as resp:
-            if resp.status == 200:
-                text = await resp.text()
-                soup = BeautifulSoup(text, 'html.parser')
+            if resp.status != 200:
+                logger.warning(f"❌ {label}: сайт відповів HTTP {resp.status} (можливо, блокує запити з сервера)")
+                return None
+            text = await resp.text()
 
-                price = None
+        soup = BeautifulSoup(text, 'html.parser')
 
-                for tag in soup.find_all(['h6', 'h5', 'h4']):
-                    text_val = tag.get_text(strip=True)
-                    match = re.search(r'(\d+[\.,]\d+)\s*[₴грн]', text_val)
-                    if match:
-                        price = float(match.group(1).replace(',', '.'))
-                        if 10 < price < 5000:
-                            logger.info(f"✅ {product['label']}: {price} {product['unit']} (h-tag)")
-                            return price
+        # 1) Мета-тег з ціною — не залежить від верстки сторінки
+        meta = soup.find("meta", attrs={"property": "og:price:amount"})
+        if meta and meta.get("content"):
+            try:
+                price = float(meta["content"].replace(",", "."))
+                if 10 < price < 5000:
+                    logger.info(f"✅ {label}: {price} {product['unit']} (og:price)")
+                    return price
+            except ValueError:
+                pass
 
-                matches = re.findall(r'(\d{2,4}[\.,]\d{2})\s*₴', text)
-                prices = []
-                for m in matches:
-                    val = float(m.replace(',', '.'))
-                    if 10 < val < 5000:
-                        prices.append(val)
-
-                if prices:
-                    price = prices[0]
-                    logger.info(f"✅ {product['label']}: {price} {product['unit']} (regex)")
+        # 2) Заголовки h4-h6 з ціною
+        for tag in soup.find_all(['h6', 'h5', 'h4']):
+            text_val = tag.get_text(strip=True)
+            match = re.search(r'(\d+[\.,]\d+)\s*[₴грн]', text_val)
+            if match:
+                price = float(match.group(1).replace(',', '.'))
+                if 10 < price < 5000:
+                    logger.info(f"✅ {label}: {price} {product['unit']} (h-tag)")
                     return price
 
+        # 3) Запасний варіант — будь-яка ціна з символом ₴ у тексті
+        prices = []
+        for m in re.findall(r'(\d{2,4}[\.,]\d{2})\s*₴', text):
+            val = float(m.replace(',', '.'))
+            if 10 < val < 5000:
+                prices.append(val)
+        if prices:
+            price = prices[0]
+            logger.info(f"✅ {label}: {price} {product['unit']} (regex)")
+            return price
+
+        # Ціну не знайдено — пишемо, що саме отримали, щоб було видно причину
+        page_title = soup.title.get_text(strip=True) if soup.title else "без заголовка"
+        logger.warning(
+            f"❌ {label}: ціну не знайдено. Заголовок сторінки: «{page_title[:80]}», "
+            f"розмір відповіді {len(text)} симв. (схоже на захисну сторінку або зміну верстки)"
+        )
+
     except Exception as e:
-        logger.warning(f"❌ Помилка парсингу {product['label']}: {e}")
+        logger.warning(f"❌ Помилка парсингу {label}: {e}")
+    return None
+
+
+async def get_atb_price(session, product_key):
+    """Парсить ціну зі сторінки товару АТБ.
+    Основне джерело — заголовок сторінки: «... за ціною від 239.69 грн ...»
+    (стабільніше за верстку). Запасний варіант — текст «NNN.NN грн/кг|шт» у HTML.
+    Кожна невдача пишеться в лог із причиною."""
+    product = ATB_PRODUCTS[product_key]
+    label = product["label"]
+    try:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "uk-UA,uk;q=0.9,en;q=0.8",
+        }
+        async with session.get(product["url"], headers=headers, timeout=20) as resp:
+            if resp.status != 200:
+                logger.warning(f"❌ {label}: АТБ відповів HTTP {resp.status}")
+                return None
+            text = await resp.text()
+
+        soup = BeautifulSoup(text, 'html.parser')
+        title = soup.title.get_text(" ", strip=True) if soup.title else ""
+
+        # 1) Ціна із заголовка сторінки
+        m = re.search(r'від\s+(\d+(?:[.,]\d+)?)\s*грн', title)
+        if m:
+            price = float(m.group(1).replace(',', '.'))
+            if 10 < price < 5000:
+                logger.info(f"✅ {label}: {price} {product['unit']} (title)")
+                return price
+
+        # 2) Запасний варіант — «NNN.NN грн/кг» або «грн/шт» у тексті сторінки
+        m = re.search(r'(\d+[.,]\d{2})\s*грн/(?:кг|шт)', text)
+        if m:
+            price = float(m.group(1).replace(',', '.'))
+            if 10 < price < 5000:
+                logger.info(f"✅ {label}: {price} {product['unit']} (html)")
+                return price
+
+        logger.warning(
+            f"❌ {label}: ціну не знайдено. Заголовок: «{title[:90]}», "
+            f"розмір відповіді {len(text)} симв."
+        )
+    except Exception as e:
+        logger.warning(f"❌ Помилка парсингу {label}: {e}")
     return None
 
 
@@ -417,14 +515,18 @@ async def get_grain_context():
         else:
             grain_block = "<b>🌾 Зерновий ринок:</b>\n• <a href='https://www.cmegroup.com/markets/agriculture/grains/wheat.quotes.html'>Пшениця</a>\n• <a href='https://www.cmegroup.com/markets/agriculture/grains/corn.quotes.html'>Кукурудза</a>\n• <a href='https://www.cmegroup.com/markets/agriculture/oilseeds/soybean.quotes.html'>Соя</a>"
 
-        # --- Ціни на продукцію птахівництва (Novus) ---
+        # --- Ціни на продукцію птахівництва (джерело — POULTRY_SOURCE) ---
+        if POULTRY_SOURCE == "atb":
+            products, get_price, source_name = ATB_PRODUCTS, get_atb_price, "АТБ"
+        else:
+            products, get_price, source_name = NOVUS_PRODUCTS, get_novus_price, "Novus"
+
         prev_poultry = load_prev_poultry()
         new_poultry = {}
         poultry_lines = []
 
-        for key in ["chicken_fillet", "turkey_fillet", "eggs_10"]:
-            product = NOVUS_PRODUCTS[key]
-            price = await get_novus_price(session, key)
+        for key, product in products.items():
+            price = await get_price(session, key)
             if price:
                 new_poultry[key] = price
                 change = price_change_emoji(price, prev_poultry.get(key))
@@ -435,7 +537,7 @@ async def get_grain_context():
         if new_poultry:
             save_poultry(new_poultry)
 
-        poultry_block = "🐔 <b>Ціни (Novus):</b>\n" + "\n".join(poultry_lines)
+        poultry_block = f"🐔 <b>Ціни ({source_name}):</b>\n" + "\n".join(poultry_lines)
 
         return (
             currency_block + "\n\n" +
