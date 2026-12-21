@@ -113,17 +113,17 @@ POULTRY_SOURCE = "atb"
 ATB_PRODUCTS = {
     "atb_fillet": {
         "url": "https://www.atbmarket.com/product/file-kypcat-bpojlepiv-nasa-raba-minjon-oholodzene-lotok",
-        "label": "🍗 Куряче філе (АТБ/Наша Ряба)",
+        "label": "🍗 Куряче філе (Наша Ряба)",
         "unit": "грн/кг",
     },
     "atb_carcass": {
         "url": "https://www.atbmarket.com/product/tuska-kurcat-brojleriv-nasa-raba-oholodzena",
-        "label": "🐔 Тушка курчат-бройлерів (АТБ/Наша Ряба)",
+        "label": "🐔 Тушка курчат-бройлерів (Наша Ряба)",
         "unit": "грн/кг",
     },
     "atb_eggs": {
         "url": "https://www.atbmarket.com/product/ajce-kurace-10-st-svoa-linia-visa-kategoria-fas",
-        "label": "🥚 Яйця курячі вищої категорії 10шт (АТБ)",
+        "label": "🥚 Яйця курячі "Своя лінія" вищої категорії 10шт (АТБ)",
         "unit": "грн/10шт",
     },
 }
