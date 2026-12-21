@@ -123,7 +123,7 @@ ATB_PRODUCTS = {
     },
     "atb_eggs": {
         "url": "https://www.atbmarket.com/product/ajce-kurace-10-st-svoa-linia-visa-kategoria-fas",
-        "label": "🥚 Яйця курячі "Своя лінія" вищої категорії 10шт (АТБ)",
+        "label": "🥚 Яйця курячі вищої категорії 10шт (Своя лінія)",
         "unit": "грн/10шт",
     },
 }
