@@ -385,7 +385,7 @@ def get_grain_prices():
 
     try:
         wheat = yf.Ticker(wheat_ticker)
-        wh = wheat.history(period="5d")
+        wh = wheat.history(period="1mo")
         if len(wh) >= 2:
             price_now = wh["Close"].iloc[-1]
             price_prev = wh["Close"].iloc[-2]
@@ -408,7 +408,7 @@ def get_grain_prices():
 
     try:
         corn = yf.Ticker(corn_ticker)
-        co = corn.history(period="5d")
+        co = corn.history(period="1mo")
         if len(co) >= 2:
             price_now = co["Close"].iloc[-1]
             price_prev = co["Close"].iloc[-2]
@@ -433,7 +433,7 @@ def get_grain_prices():
     logger.info(f"📋 Активний контракт сої: {soy_ticker}")
     try:
         soy = yf.Ticker(soy_ticker)
-        so = soy.history(period="5d")
+        so = soy.history(period="1mo")
         if len(so) >= 2:
             price_now = so["Close"].iloc[-1]
             price_prev = so["Close"].iloc[-2]
